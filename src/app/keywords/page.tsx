@@ -22,6 +22,8 @@ interface Recent {
   at: string;
 }
 interface Counts {
+  manual: number;
+  auto: number;
   open: number;
   done: number;
   skip: number;
@@ -40,9 +42,12 @@ export default function KeywordRadar() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState("");
+  const [tier, setTier] = useState<"manual" | "auto">("manual");
+  const [addText, setAddText] = useState("");
+  const [addResult, setAddResult] = useState<{ keyword: string; total: number; comp: string | null; measured: boolean }[]>([]);
 
   const load = useCallback(() => {
-    fetch("/api/keyword-radar?limit=20")
+    fetch(`/api/keyword-radar?limit=20&tier=${tier}`)
       .then((r) => r.json())
       .then((d) => {
         setItems(Array.isArray(d.items) ? d.items : []);
@@ -51,10 +56,13 @@ export default function KeywordRadar() {
       })
       .catch(() => setItems([]))
       .finally(() => setLoading(false));
-  }, []);
+  }, [tier]);
 
   useEffect(() => {
-    if (status === "authenticated") load();
+    if (status === "authenticated") {
+      setLoading(true);
+      load();
+    }
   }, [status, load]);
 
   useEffect(() => {
@@ -74,6 +82,29 @@ export default function KeywordRadar() {
       load();
     } catch (e) {
       setMsg(`처리 실패: ${e instanceof Error ? e.message : e}`);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const addKeywords = async () => {
+    const list = addText.split(/[,\n]/).map((k) => k.trim()).filter(Boolean);
+    if (list.length === 0) return;
+    setBusy("__add");
+    setMsg("");
+    try {
+      const res = await fetch("/api/keyword-radar/add", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ keywords: list }),
+      });
+      const d = await res.json();
+      if (!res.ok) throw new Error(d.detail || "추가 실패");
+      setAddResult(d.results ?? []);
+      setAddText("");
+      load();
+    } catch (e) {
+      setMsg(`추가 실패: ${e instanceof Error ? e.message : e}`);
     } finally {
       setBusy(null);
     }
@@ -123,17 +154,50 @@ export default function KeywordRadar() {
             후보 {counts.candidates.toLocaleString()}개 · 작성함 {counts.done} · 제외 {counts.skip} · 확장 대기 {counts.seeds_left.toLocaleString()}
             {counts.last_measured ? ` · 마지막 측정 ${counts.last_measured}` : ""}
             <br />
-            기준: 월 검색 400회 이상 · 광고 경쟁 &apos;높음&apos; 제외 · 점수 = 월 검색 × (낮음 1.0 / 중간 0.6). 맛매치 글 제목에 키워드가 들어가면 자동으로 &apos;작성함&apos; 처리됩니다.
+            기준: 월 검색 400~30,000회 · 광고 경쟁 &apos;낮음&apos;(직접 추가한 키워드는 예외) · 월 검색 큰 순. 맛매치 글 제목에 키워드가 들어가면 자동으로 &apos;작성함&apos; 처리됩니다. 광고 경쟁은 유료 광고(파워링크) 입찰 경쟁이며 글 순위 경쟁이 아닙니다.
           </p>
         )}
         {msg && <p style={{ fontSize: 13, color: "#a33", marginBottom: "1rem" }}>{msg}</p>}
 
+        <div style={{ display: "flex", gap: "0.5rem", marginBottom: "1rem", flexWrap: "wrap" }}>
+          {([["manual", "수동", counts?.manual], ["auto", "자동(연관 확장)", counts?.auto]] as const).map(([k, label, n]) => (
+            <button key={k} onClick={() => setTier(k)} style={{ background: tier === k ? BLUE : "transparent", color: tier === k ? "#fff" : "#555", border: `1.5px solid ${tier === k ? BLUE : "#bbb"}`, borderRadius: 999, padding: "0.4rem 1.1rem", fontWeight: 700, fontSize: 13, cursor: "pointer" }}>
+              {label}{typeof n === "number" ? ` ${n.toLocaleString()}` : ""}
+            </button>
+          ))}
+        </div>
+
+        {tier === "manual" && (
+          <div style={{ border: "1.5px dashed #bbb", borderRadius: 8, padding: "1rem 1.25rem", marginBottom: "1.25rem" }}>
+            <p style={{ fontSize: 12, color: "#666", marginBottom: "0.6rem", lineHeight: 1.6 }}>
+              직접 고른 음식명입니다(초기 목록 + 아래에서 추가한 것). 키워드를 쉼표나 줄바꿈으로 구분해 한 번에 20개까지 넣으면 네이버 월 검색 수를 재서 추가합니다. 추가한 키워드는 검색 수·경쟁과 상관없이 이 탭에 항상 보이고, 연관 키워드도 함께 가져옵니다.
+            </p>
+            <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+              <input
+                value={addText}
+                onChange={(e) => setAddText(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter") addKeywords(); }}
+                placeholder="예: 슈니첼, 타진, 락사"
+                style={{ flex: "1 1 260px", background: "#fff", border: "1.5px solid #ccc", borderRadius: 8, padding: "0.55rem 0.8rem", fontSize: 14 }}
+              />
+              <button onClick={addKeywords} disabled={busy === "__add" || !addText.trim()} style={{ ...btn(BLUE), padding: "0.55rem 1.2rem" }}>
+                {busy === "__add" ? "측정 중..." : "추가"}
+              </button>
+            </div>
+            {addResult.length > 0 && (
+              <p style={{ fontSize: 12, color: "#444", marginTop: "0.6rem", lineHeight: 1.7 }}>
+                {addResult.map((r) => `${r.keyword} ${r.measured ? `월 ${r.total.toLocaleString()}회·경쟁 ${r.comp ?? "-"}` : "측정값 없음(검색 수 매우 적음)"}`).join("  /  ")}
+              </p>
+            )}
+          </div>
+        )}
+
         <div style={{ border: `1.5px solid ${BLUE}`, borderRadius: 8, padding: "1.25rem", marginBottom: "1.5rem", overflowX: "auto" }}>
-          <h3 style={{ fontSize: 13, fontWeight: 700, letterSpacing: "0.1em", color: "#1a1a1a", marginBottom: "1rem", textTransform: "uppercase" }}>TOP 20 CANDIDATES</h3>
+          <h3 style={{ fontSize: 13, fontWeight: 700, letterSpacing: "0.1em", color: "#1a1a1a", marginBottom: "1rem", textTransform: "uppercase" }}>TOP 20 · {tier === "manual" ? "수동" : "자동"}</h3>
           {loading ? (
             <p style={{ textAlign: "center", color: "#999", fontStyle: "italic", padding: "40px" }}>Fetching Database...</p>
           ) : items.length === 0 ? (
-            <p style={{ textAlign: "center", color: "#999", padding: "40px" }}>후보가 없습니다.</p>
+            <p style={{ textAlign: "center", color: "#999", padding: "40px" }}>{tier === "manual" ? "후보가 없습니다. 위에서 키워드를 추가해 보세요." : "후보가 없습니다."}</p>
           ) : (
             <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 14 }}>
               <thead>
