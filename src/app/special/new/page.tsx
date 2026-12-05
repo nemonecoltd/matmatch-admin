@@ -50,6 +50,23 @@ export default function NewSpecialPage() {
     }
   }, [status, router]);
 
+  // 검색어를 서버에 넘겨 전체 기사에서 찾는다. 예전에는 최신 100개만 불러와 화면에서 제목을 걸렀기 때문에 오래된 기사는 검색해도 나오지 않았다.
+  // 서버 검색(q)은 제목·본문·태그·번호(#321)를 모두 본다. 입력할 때마다 호출하지 않도록 0.3초 기다린다.
+  useEffect(() => {
+    if (status !== "authenticated") return;
+    const t = setTimeout(async () => {
+      try {
+        const q = searchTerm.trim();
+        const res = await fetch(`/api/posts?limit=100${q ? `&q=${encodeURIComponent(q)}` : ""}`);
+        const data = await res.json();
+        setAvailablePosts(Array.isArray(data) ? data : (data.posts || []));
+      } catch (e) {
+        console.error(e);
+      }
+    }, 300);
+    return () => clearTimeout(t);
+  }, [searchTerm, status]);
+
   const fetchPosts = async () => {
     try {
       const res = await fetch("/api/posts");
@@ -135,10 +152,8 @@ export default function NewSpecialPage() {
     }
   };
 
-  const filteredAvailablePosts = availablePosts.filter(p => 
-    p.title.toLowerCase().includes(searchTerm.toLowerCase()) &&
-    !selectedPosts.find(sp => sp.id === p.id)
-  );
+  // 검색은 서버가 이미 했으므로(제목·본문·태그·번호) 여기서는 이미 고른 기사만 뺀다.
+  const filteredAvailablePosts = availablePosts.filter(p => !selectedPosts.find(sp => sp.id === p.id));
 
   return (
     <div style={{ fontFamily: "'Georgia', serif", background: "#f5f5f0", minHeight: "100vh", padding: "2rem" }}>
@@ -229,7 +244,7 @@ export default function NewSpecialPage() {
                 <div style={{ position: "relative" }}>
                   <input 
                     type="text" 
-                    placeholder="기사 제목으로 검색하여 추가..." 
+                    placeholder="기사 제목·내용·번호(#321)로 검색하여 추가..." 
                     value={searchTerm}
                     onChange={(e) => { setSearchTerm(e.target.value); setIsSearching(true); }}
                     onFocus={() => setIsSearching(true)}
