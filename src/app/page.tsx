@@ -236,6 +236,11 @@ export default function CMSDesk() {
                       <div style={{ display: "flex", flexDirection: "column", gap: "0.2rem" }}>
                         <p style={{ color: GOLD, fontSize: 10, fontWeight: 700, letterSpacing: "0.2em", textTransform: "uppercase", margin: 0 }}>{post.category}</p>
                         <p style={{ color: "#fff", fontSize: 16, fontStyle: "italic", fontWeight: 300, margin: 0 }}>{post.title}</p>
+                        {post.publish_at && new Date(post.publish_at + "Z").getTime() > Date.now() && (
+                          <p style={{ color: "#22d3ee", fontSize: 11, fontWeight: 700, margin: 0 }}>
+                            🕒 예약 · {new Date(new Date(post.publish_at + "Z").getTime() + 9 * 3600 * 1000).toISOString().slice(0, 13).replace("T", " ")}시 공개 (비공개)
+                          </p>
+                        )}
                       </div>
                     </div>
 

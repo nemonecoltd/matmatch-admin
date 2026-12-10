@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useMemo } from "react";
+import SchedulePicker, { fmtKst, isFutureUtc, utcToKstSlot } from "@/components/SchedulePicker";
 import { useRouter } from "next/navigation";
 import dynamic from "next/dynamic";
 import "react-quill/dist/quill.snow.css";
@@ -124,6 +125,9 @@ export default function EditPage({ params }: { params: { id: string } }) {
       .catch(() => setProducts([]));
   }, []);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  // 예약 발행: 아직 공개 전인 글만 시각 변경·즉시 공개 가능. 이미 공개된 글은 이 값을 서버로 보내지 않는다.
+  const [isScheduled, setIsScheduled] = useState(false);
+  const [publishAt, setPublishAt] = useState("");   // KST 정시, 또는 "now"(지금 공개)
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [focused, setFocused] = useState<string | null>(null);
@@ -159,6 +163,7 @@ export default function EditPage({ params }: { params: { id: string } }) {
           related3_title: data.related3_title || "",
           related3_url: data.related3_url || "",
         });
+        if (isFutureUtc(data.publish_at)) { setIsScheduled(true); setPublishAt(utcToKstSlot(data.publish_at)); }
         setMdBlocksHtml(extractedMd);
         if (extractedMd) setMdFileName("기존 첨부 콘텐츠");
         setLoading(false);
@@ -180,6 +185,7 @@ export default function EditPage({ params }: { params: { id: string } }) {
       Object.entries(formData).forEach(([k, v]) =>
         data.append(k, k === 'body_text' ? finalBody : v)
       );
+      if (isScheduled) data.append("publish_at", publishAt || "now");
 
       // 새로 선택한 이미지 파일이 있다면 추가
       if (selectedFile) {
@@ -193,7 +199,7 @@ export default function EditPage({ params }: { params: { id: string } }) {
       });
 
       if (res.ok) {
-        alert("성공적으로 수정되었습니다.");
+        alert(isScheduled && publishAt && publishAt !== "now" ? `수정되었습니다. ${fmtKst(publishAt)}에 공개됩니다.` : "성공적으로 수정되었습니다.");
         router.push("/");
       } else {
         const err = await res.json();
@@ -361,6 +367,10 @@ export default function EditPage({ params }: { params: { id: string } }) {
                   ))}
                 </select>
               </div>
+
+              {isScheduled && (
+                <SchedulePicker value={publishAt} onChange={setPublishAt} immediateValue="now" editingScheduled />
+              )}
 
               <div>
                 <label style={labelStyle}>🔗 관련 스토리 3번째 칸 수동 지정(선택) — 비워두면 자동(같은 카테고리 최신글)</label>

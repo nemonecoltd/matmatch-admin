@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useMemo, useEffect } from "react";
+import SchedulePicker, { fmtKst } from "@/components/SchedulePicker";
 import { useRouter } from "next/navigation";
 import dynamic from "next/dynamic";
 import "react-quill/dist/quill.snow.css";
@@ -121,6 +122,7 @@ export default function NewPost() {
     affiliate_product_id: "", // 선택 안 하면 프론트에서 태그로 자동매칭
     related3_title: "",
     related3_url: "",
+    publish_at: "", // 예약 발행(KST 정시 "YYYY-MM-DDTHH:00"). 비우면 즉시 발행
   });
 
   const [products, setProducts] = useState<{ id: number; label: string }[]>([]);
@@ -163,7 +165,7 @@ export default function NewPost() {
       });
 
       if (res.ok) {
-        alert("성공적으로 발행되었습니다.");
+        alert(formData.publish_at ? `예약되었습니다. ${fmtKst(formData.publish_at)}에 공개됩니다.` : "성공적으로 발행되었습니다.");
         router.push("/");
       } else {
         const err = await res.json();
@@ -246,7 +248,7 @@ export default function NewPost() {
           </div>
           <div style={{ display: "flex", gap: "0.75rem", alignItems: "center" }}>
             <button type="submit" form="postForm" disabled={loading} style={{ marginLeft: "auto", background: loading ? "#555" : `linear-gradient(to bottom, ${GOLD}, #a07820)`, color: BLACK, border: "none", borderRadius: 8, padding: "0.5rem 1.2rem", fontSize: 12, fontWeight: 900, fontStyle: "italic", cursor: loading ? "not-allowed" : "pointer", boxShadow: loading ? "none" : `0 4px 14px rgba(212,175,55,0.35)` }}>
-              {loading ? "⏳ ..." : "▶ Publish Archive"}
+              {loading ? "⏳ ..." : formData.publish_at ? "🕒 Schedule Archive" : "▶ Publish Archive"}
             </button>
             <button type="button" onClick={() => router.push("/")} style={{ background: "transparent", border: `2px solid rgba(255,255,255,0.2)`, borderRadius: 8, padding: "0.5rem 1.1rem", color: "#aaa", fontSize: 11, fontWeight: 700, fontStyle: "italic", cursor: "pointer" }}>← Back to Admin</button>
           </div>
@@ -337,6 +339,8 @@ export default function NewPost() {
                     ))}
                   </select>
                 </div>
+
+                <SchedulePicker value={formData.publish_at} onChange={(v) => update("publish_at", v)} immediateValue="" />
 
                 <div>
                   <label style={labelStyle}>🔗 관련 스토리 3번째 칸 수동 지정(선택) — 비워두면 자동(같은 카테고리 최신글)</label>
