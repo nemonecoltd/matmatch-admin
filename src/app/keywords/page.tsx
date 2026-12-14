@@ -34,6 +34,27 @@ interface Counts {
 
 const COMP_COLOR: Record<string, string> = { 낮음: "#27c93f", 중간: "#e0a800" };
 
+// 미식(맛매치 글감, 매일 갱신)·식물(식물 매거진 글감 — 정원·식물 키우기·조경, 매주 월요일 갱신) 두 레이더를 한 화면에서 전환한다(2026-12-14).
+type Domain = "food" | "plant";
+const DOMAIN: Record<Domain, { api: string; label: string; sub: string; criteria: string; manualHelp: string; placeholder: string }> = {
+  food: {
+    api: "/api/keyword-radar",
+    label: "미식",
+    sub: "미식 글감 후보 · 네이버 월 검색 수 · 매일 갱신",
+    criteria: "기준: 월 검색 400~30,000회 · 광고 경쟁 '낮음'(직접 추가한 키워드는 예외) · 월 검색 큰 순.",
+    manualHelp: "직접 고른 음식명입니다(초기 목록 + 아래에서 추가한 것).",
+    placeholder: "예: 슈니첼, 타진, 락사",
+  },
+  plant: {
+    api: "/api/plant-radar",
+    label: "식물",
+    sub: "식물 매거진 글감 후보 · 정원·식물 키우기·조경 · 매주 월요일 갱신",
+    criteria: "기준: 월 검색 400~30,000회 · 광고 경쟁 '낮음·중간'(원예는 쇼핑 광고가 많아 '낮음'만으로는 후보가 거의 없음) · 월 검색 큰 순. 먹거리·쇼핑·선물(꽃다발) 관련어는 걸러집니다.",
+    manualHelp: "식물 서비스의 식물 이름과 정원·텃밭·조경 용어입니다(초기 목록 + 아래에서 추가한 것). 먹거리로 더 많이 검색되는 작물은 '…키우기' 형태로 자동 탭에 있습니다.",
+    placeholder: "예: 몬스테라 분갈이, 겨울 베란다 월동",
+  },
+};
+
 export default function KeywordRadar() {
   const { data: session, status } = useSession();
   const [items, setItems] = useState<Cand[]>([]);
@@ -43,11 +64,27 @@ export default function KeywordRadar() {
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState("");
   const [tier, setTier] = useState<"manual" | "auto">("manual");
+  const [domain, setDomain] = useState<Domain>("food");
+  const D = DOMAIN[domain];
+
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("domain") === "plant") setDomain("plant");
+  }, []);
+
+  const switchDomain = (d: Domain) => {
+    setDomain(d);
+    setAddResult([]);
+    setMsg("");
+    const u = new URL(window.location.href);
+    if (d === "plant") u.searchParams.set("domain", "plant");
+    else u.searchParams.delete("domain");
+    window.history.replaceState(null, "", u.toString());
+  };
   const [addText, setAddText] = useState("");
   const [addResult, setAddResult] = useState<{ keyword: string; total: number; comp: string | null; measured: boolean }[]>([]);
 
   const load = useCallback(() => {
-    fetch(`/api/keyword-radar?limit=20&tier=${tier}`)
+    fetch(`${D.api}?limit=20&tier=${tier}`)
       .then((r) => r.json())
       .then((d) => {
         setItems(Array.isArray(d.items) ? d.items : []);
@@ -56,7 +93,7 @@ export default function KeywordRadar() {
       })
       .catch(() => setItems([]))
       .finally(() => setLoading(false));
-  }, [tier]);
+  }, [tier, D.api]);
 
   useEffect(() => {
     if (status === "authenticated") {
@@ -73,7 +110,7 @@ export default function KeywordRadar() {
   const setStatus = async (keyword: string, next: "done" | "skip" | "open") => {
     setBusy(keyword);
     try {
-      const res = await fetch("/api/keyword-radar/status", {
+      const res = await fetch(`${D.api}/status`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ keyword, status: next }),
@@ -93,7 +130,7 @@ export default function KeywordRadar() {
     setBusy("__add");
     setMsg("");
     try {
-      const res = await fetch("/api/keyword-radar/add", {
+      const res = await fetch(`${D.api}/add`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ keywords: list }),
@@ -113,7 +150,7 @@ export default function KeywordRadar() {
   const runNow = async () => {
     setBusy("__run");
     try {
-      const res = await fetch("/api/keyword-radar/run", { method: "POST" });
+      const res = await fetch(`${D.api}/run`, { method: "POST" });
       const d = await res.json();
       setMsg(d.started ? "갱신을 시작했습니다. 1~2분 뒤 새로고침하면 반영됩니다." : d.detail || "이미 실행 중입니다.");
     } catch {
@@ -140,7 +177,7 @@ export default function KeywordRadar() {
       <header style={{ background: "#0c0c0c", borderBottom: `4px solid ${BLUE}`, borderRadius: "16px 16px 0 0", padding: "1.25rem 1.75rem", display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "1rem" }}>
         <div>
           <h1 style={{ color: "#fff", fontSize: 32, fontWeight: 900, fontStyle: "italic", letterSpacing: "-0.05em", margin: 0, lineHeight: 1 }}>Keyword Radar.</h1>
-          <p style={{ color: BLUE, fontSize: 10, letterSpacing: "0.28em", textTransform: "uppercase", margin: "0.4rem 0 0" }}>미식 글감 후보 · 네이버 월 검색 수</p>
+          <p style={{ color: BLUE, fontSize: 10, letterSpacing: "0.28em", textTransform: "uppercase", margin: "0.4rem 0 0" }}>{D.sub}</p>
         </div>
         <div style={{ display: "flex", gap: "0.75rem" }}>
           <button onClick={runNow} disabled={busy === "__run"} style={{ ...btn(BLUE), padding: "0.6rem 1.2rem" }}>지금 갱신</button>
@@ -154,10 +191,18 @@ export default function KeywordRadar() {
             후보 {counts.candidates.toLocaleString()}개 · 작성함 {counts.done} · 제외 {counts.skip} · 확장 대기 {counts.seeds_left.toLocaleString()}
             {counts.last_measured ? ` · 마지막 측정 ${counts.last_measured}` : ""}
             <br />
-            기준: 월 검색 400~30,000회 · 광고 경쟁 &apos;낮음&apos;(직접 추가한 키워드는 예외) · 월 검색 큰 순. 맛매치 글 제목에 키워드가 들어가면 자동으로 &apos;작성함&apos; 처리됩니다. 광고 경쟁은 유료 광고(파워링크) 입찰 경쟁이며 글 순위 경쟁이 아닙니다.
+            {D.criteria} 맛매치 글 제목에 키워드가 들어가면 자동으로 &apos;작성함&apos; 처리됩니다. 광고 경쟁은 유료 광고(파워링크) 입찰 경쟁이며 글 순위 경쟁이 아닙니다.
           </p>
         )}
         {msg && <p style={{ fontSize: 13, color: "#a33", marginBottom: "1rem" }}>{msg}</p>}
+
+        <div style={{ display: "flex", gap: "0.5rem", marginBottom: "1rem", flexWrap: "wrap" }}>
+          {(["food", "plant"] as const).map((d) => (
+            <button key={d} onClick={() => switchDomain(d)} style={{ background: domain === d ? "#1a1a1a" : "transparent", color: domain === d ? "#fff" : "#555", border: `1.5px solid ${domain === d ? "#1a1a1a" : "#bbb"}`, borderRadius: 8, padding: "0.45rem 1.3rem", fontWeight: 800, fontSize: 14, cursor: "pointer" }}>
+              {d === "food" ? "🍽 미식" : "🌿 식물"}
+            </button>
+          ))}
+        </div>
 
         <div style={{ display: "flex", gap: "0.5rem", marginBottom: "1rem", flexWrap: "wrap" }}>
           {([["manual", "수동", counts?.manual], ["auto", "자동(연관 확장)", counts?.auto]] as const).map(([k, label, n]) => (
@@ -170,14 +215,14 @@ export default function KeywordRadar() {
         {tier === "manual" && (
           <div style={{ border: "1.5px dashed #bbb", borderRadius: 8, padding: "1rem 1.25rem", marginBottom: "1.25rem" }}>
             <p style={{ fontSize: 12, color: "#666", marginBottom: "0.6rem", lineHeight: 1.6 }}>
-              직접 고른 음식명입니다(초기 목록 + 아래에서 추가한 것). 키워드를 쉼표나 줄바꿈으로 구분해 한 번에 20개까지 넣으면 네이버 월 검색 수를 재서 추가합니다. 추가한 키워드는 검색 수·경쟁과 상관없이 이 탭에 항상 보이고, 연관 키워드도 함께 가져옵니다.
+              {D.manualHelp} 키워드를 쉼표나 줄바꿈으로 구분해 한 번에 20개까지 넣으면 네이버 월 검색 수를 재서 추가합니다. 추가한 키워드는 검색 수·경쟁과 상관없이 이 탭에 항상 보이고, 연관 키워드도 함께 가져옵니다.
             </p>
             <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
               <input
                 value={addText}
                 onChange={(e) => setAddText(e.target.value)}
                 onKeyDown={(e) => { if (e.key === "Enter") addKeywords(); }}
-                placeholder="예: 슈니첼, 타진, 락사"
+                placeholder={D.placeholder}
                 style={{ flex: "1 1 260px", background: "#fff", border: "1.5px solid #ccc", borderRadius: 8, padding: "0.55rem 0.8rem", fontSize: 14 }}
               />
               <button onClick={addKeywords} disabled={busy === "__add" || !addText.trim()} style={{ ...btn(BLUE), padding: "0.55rem 1.2rem" }}>
@@ -193,7 +238,7 @@ export default function KeywordRadar() {
         )}
 
         <div style={{ border: `1.5px solid ${BLUE}`, borderRadius: 8, padding: "1.25rem", marginBottom: "1.5rem", overflowX: "auto" }}>
-          <h3 style={{ fontSize: 13, fontWeight: 700, letterSpacing: "0.1em", color: "#1a1a1a", marginBottom: "1rem", textTransform: "uppercase" }}>TOP 20 · {tier === "manual" ? "수동" : "자동"}</h3>
+          <h3 style={{ fontSize: 13, fontWeight: 700, letterSpacing: "0.1em", color: "#1a1a1a", marginBottom: "1rem", textTransform: "uppercase" }}>TOP 20 · {D.label} · {tier === "manual" ? "수동" : "자동"}</h3>
           {loading ? (
             <p style={{ textAlign: "center", color: "#999", fontStyle: "italic", padding: "40px" }}>Fetching Database...</p>
           ) : items.length === 0 ? (
